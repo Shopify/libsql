@@ -3,6 +3,37 @@ use libsql_sys::{Cipher, EncryptionConfig};
 
 #[tokio::test]
 #[cfg(feature = "encryption")]
+async fn test_encryption_chacha20_reopens_only_with_the_selected_cipher() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("messages.db");
+    let open = |cipher| {
+        Builder::new_local(&path)
+            .encryption_config(EncryptionConfig::new(cipher, "test passphrase".into()))
+            .build()
+    };
+
+    {
+        let db = open(Cipher::Chacha20).await.unwrap();
+        let conn = db.connect().unwrap();
+        conn.execute("CREATE TABLE messages AS SELECT 'hello' AS text", ())
+            .await
+            .unwrap();
+    }
+
+    let read_message = |cipher| async {
+        let db = open(cipher).await?;
+        let conn = db.connect()?;
+        let mut rows = conn.query("SELECT text FROM messages", ()).await?;
+        rows.next().await?.unwrap().get::<String>(0)
+    };
+
+    let cipher = "chacha20".parse::<Cipher>().unwrap();
+    assert_eq!(read_message(cipher).await.unwrap(), "hello");
+    assert!(read_message(Cipher::Aes256Cbc).await.is_err());
+}
+
+#[tokio::test]
+#[cfg(feature = "encryption")]
 async fn test_encryption() {
     let tempdir = std::env::temp_dir();
     let encrypted_path = tempdir.join("encrypted.db");

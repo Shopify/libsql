@@ -24,6 +24,8 @@ pub enum Cipher {
     // AES 256 Bit CBC - No HMAC (wxSQLite3)
     #[default]
     Aes256Cbc,
+    /// The sqleet ChaCha20-Poly1305 codec.
+    Chacha20,
 }
 
 impl FromStr for Cipher {
@@ -32,6 +34,7 @@ impl FromStr for Cipher {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "aes256cbc" => Ok(Cipher::Aes256Cbc),
+            "chacha20" => Ok(Cipher::Chacha20),
             _ => Err(Self::Err::new(21)),
         }
     }
@@ -42,6 +45,7 @@ impl Cipher {
     pub fn cipher_id(&self) -> i32 {
         let name = match self {
             Cipher::Aes256Cbc => "aes256cbc\0",
+            Cipher::Chacha20 => "chacha20\0",
         };
         unsafe { sqlite3mc_cipher_index(name.as_ptr() as _) }
     }
