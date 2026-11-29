@@ -11,6 +11,23 @@ use libsql_sys::Cipher;
 
 pub const LIBSQL_PAGE_SIZE: usize = 4096;
 
+/// A cipher that replication cannot write.
+#[derive(Debug, thiserror::Error)]
+#[error("replication supports only the aes256cbc cipher, not {0:?}")]
+pub struct UnsupportedCipher(pub Cipher);
+
+/// Refuses a cipher that replication cannot write. Replication copies the primary's pages as they
+/// are, and only AES-256-CBC keeps a page's layout: ChaCha20 reserves the end of each page for its
+/// nonce and tag.
+pub fn ensure_replicable(
+    encryption_config: &libsql_sys::EncryptionConfig,
+) -> Result<(), UnsupportedCipher> {
+    match &encryption_config.cipher {
+        Cipher::Aes256Cbc => Ok(()),
+        cipher => Err(UnsupportedCipher(cipher.clone())),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct FrameEncryptor {
     enc: cbc::Encryptor<aes::Aes256>,

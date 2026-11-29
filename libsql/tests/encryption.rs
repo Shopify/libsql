@@ -33,6 +33,33 @@ async fn test_encryption_chacha20_reopens_only_with_the_selected_cipher() {
 }
 
 #[tokio::test]
+#[cfg(all(feature = "encryption", feature = "replication", feature = "sync"))]
+async fn test_encryption_chacha20_is_refused_for_an_embedded_replica() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replica.db");
+
+    // Protocol V1 skips the probe of the primary, so the replica builds without a server.
+    let replica = Builder::new_remote_replica(&path, "http://127.0.0.1:1".into(), String::new())
+        .sync_protocol(libsql::SyncProtocol::V1)
+        .encryption_config(EncryptionConfig::new(
+            Cipher::Chacha20,
+            "test passphrase".into(),
+        ))
+        .build()
+        .await;
+
+    let error = replica
+        .err()
+        .expect("a ChaCha20 replica must not open")
+        .to_string();
+    assert!(
+        error.contains("replication supports only the aes256cbc cipher"),
+        "{error}"
+    );
+    assert!(!path.exists());
+}
+
+#[tokio::test]
 #[cfg(feature = "encryption")]
 async fn test_encryption() {
     let tempdir = std::env::temp_dir();
