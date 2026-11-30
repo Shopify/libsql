@@ -113,6 +113,127 @@ async fn test_encryption_chacha20_reads_committed_wal_data() {
     );
 }
 
+#[cfg(feature = "encryption")]
+mod page_authentication {
+    use super::*;
+
+    const KEY: &[u8] = b"fixture only";
+
+    const NOTE: &str = "SELECT value FROM notes";
+    // Read through the pager so a later error in the SQL row decoder cannot satisfy the test.
+    const PAGE_SIZE: &str = "SELECT length(data) FROM sqlite_dbpage
+        WHERE pgno = (SELECT rootpage FROM sqlite_schema WHERE name = 'notes')";
+
+    async fn snapshot(key: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.db");
+        let db = Builder::new_local(&path)
+            .encryption_config(chacha20(key))
+            .build()
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        conn.execute_batch(
+            "PRAGMA page_size=1024;
+             PRAGMA journal_mode=WAL;
+             PRAGMA wal_autocheckpoint=0;
+             CREATE TABLE notes (value INTEGER);
+             INSERT INTO notes VALUES (1);
+             PRAGMA wal_checkpoint(TRUNCATE);
+             UPDATE notes SET value=2;",
+        )
+        .await
+        .unwrap();
+        // The open connection keeps the WAL available. The checkpoint has 1 and the WAL has 2.
+        let main = std::fs::read(path).unwrap();
+        let wal = std::fs::read(dir.path().join("notes.db-wal")).unwrap();
+        (main, wal)
+    }
+
+    // Each read starts with a fresh pager and no shared memory file.
+    async fn read_snapshot(
+        main: &[u8],
+        wal: Option<&[u8]>,
+        key: &[u8],
+        query: &str,
+    ) -> libsql::Result<i64> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.db");
+        std::fs::write(&path, main).unwrap();
+        if let Some(wal) = wal {
+            std::fs::write(dir.path().join("notes.db-wal"), wal).unwrap();
+        }
+        let db = Builder::new_local(&path)
+            .encryption_config(chacha20(key))
+            .build()
+            .await?;
+        let conn = db.connect()?;
+        let mut rows = conn.query(query, ()).await?;
+        rows.next()
+            .await?
+            .expect("fixture contains one note")
+            .get(0)
+    }
+
+    fn assert_corrupt(result: libsql::Result<i64>) {
+        assert!(
+            matches!(&result, Err(libsql::Error::SqliteFailure(code, _))
+                if *code == libsql_sys::ffi::SQLITE_CORRUPT),
+            "expected SQLITE_CORRUPT, got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_encryption_chacha20_rejects_damaged_main_page() {
+        let (mut main, _) = snapshot(KEY).await;
+        assert_eq!(read_snapshot(&main, None, KEY, NOTE).await.unwrap(), 1);
+        assert_eq!(
+            read_snapshot(&main, None, KEY, PAGE_SIZE).await.unwrap(),
+            1024
+        );
+        *main.last_mut().unwrap() ^= 1;
+        assert_corrupt(read_snapshot(&main, None, KEY, PAGE_SIZE).await);
+        assert_corrupt(read_snapshot(&main, None, KEY, NOTE).await);
+    }
+
+    #[tokio::test]
+    async fn test_encryption_chacha20_recovers_checkpoint_after_wal_damage() {
+        let (main, mut wal) = snapshot(KEY).await;
+        assert_eq!(
+            read_snapshot(&main, Some(&wal), KEY, NOTE).await.unwrap(),
+            2
+        );
+        *wal.last_mut().unwrap() ^= 1;
+        // Recovery discards the damaged commit and uses the checkpoint.
+        assert_eq!(
+            read_snapshot(&main, Some(&wal), KEY, NOTE).await.unwrap(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn test_encryption_chacha20_rejects_substituted_wal_page() {
+        let (main, wal) = snapshot(KEY).await;
+        // A read from the valid WAL supplies the table page.
+        assert_eq!(
+            read_snapshot(&main, Some(&wal), KEY, PAGE_SIZE)
+                .await
+                .unwrap(),
+            1024
+        );
+        // SQLite wrote this valid WAL for the same schema under a different test key.
+        let (other_main, other_wal) = snapshot(b"second fixture").await;
+        assert_eq!(
+            read_snapshot(&other_main, Some(&other_wal), b"second fixture", NOTE)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_corrupt(read_snapshot(&main, Some(&other_wal), KEY, PAGE_SIZE).await);
+        assert_corrupt(read_snapshot(&main, Some(&other_wal), KEY, NOTE).await);
+    }
+}
+
 #[tokio::test]
 #[cfg(feature = "encryption")]
 async fn test_encryption_chacha20_raw_key_serves_a_connection_made_before_the_first_write() {
