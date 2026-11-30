@@ -371,6 +371,12 @@ cfg_replication! {
                 remote_encryption,
             } = self.inner;
 
+            // The V2 builder does not pass the local cipher to the injector.
+            if let Some(config) = &encryption_config {
+                libsql_replication::ensure_replicable(config)
+                    .map_err(|error| crate::Error::Replication(error.into()))?;
+            }
+
             let connector = if let Some(connector) = connector {
                 connector
             } else {

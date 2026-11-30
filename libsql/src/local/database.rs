@@ -16,6 +16,15 @@ cfg_replication!(
         client: Option<Client>,
         read_your_writes: bool,
     }
+
+    /// Refuses a cipher that replication cannot write before a replica creates any file.
+    fn ensure_replicable(encryption_config: Option<&EncryptionConfig>) -> Result<()> {
+        match encryption_config {
+            Some(config) => libsql_replication::ensure_replicable(config)
+                .map_err(|error| crate::Error::Replication(error.into())),
+            None => Ok(()),
+        }
+    }
 );
 
 cfg_sync! {
@@ -120,6 +129,7 @@ impl Database {
 
         use crate::util::coerce_url_scheme;
 
+        ensure_replicable(encryption_config.as_ref())?;
         let mut db = Database::open(&db_path, OpenFlags::default())?;
 
         let endpoint = coerce_url_scheme(endpoint);
@@ -171,6 +181,7 @@ impl Database {
 
         use crate::util::coerce_url_scheme;
 
+        ensure_replicable(encryption_config.as_ref())?;
         let mut db = Database::open_raw(&db_path, OpenFlags::default())?;
 
         let endpoint = coerce_url_scheme(endpoint);
@@ -243,6 +254,7 @@ impl Database {
     ) -> Result<Database> {
         use std::path::PathBuf;
 
+        ensure_replicable(encryption_config.as_ref())?;
         let db_path = db_path.into();
         let mut db = Database::open(&db_path, flags)?;
 
@@ -277,6 +289,7 @@ impl Database {
     ) -> Result<Database> {
         use std::path::PathBuf;
 
+        ensure_replicable(encryption_config.as_ref())?;
         let db_path = db_path.into();
         let mut db = Database::open(&db_path, flags)?;
 
