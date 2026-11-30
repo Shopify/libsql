@@ -24,6 +24,12 @@ pub enum Cipher {
     // AES 256 Bit CBC - No HMAC (wxSQLite3)
     #[default]
     Aes256Cbc,
+    /// The sqleet ChaCha20-Poly1305 codec. A key that does not start with `raw:` is a passphrase:
+    /// each connection to a new, empty file derives its key with a salt of its own, and the first
+    /// write stores the salt of its connection. Make that first write before you open a second
+    /// connection, which otherwise cannot read the file. A key given as `raw:` and 32 bytes skips
+    /// the derivation and has no such order.
+    Chacha20,
 }
 
 impl FromStr for Cipher {
@@ -32,6 +38,7 @@ impl FromStr for Cipher {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "aes256cbc" => Ok(Cipher::Aes256Cbc),
+            "chacha20" => Ok(Cipher::Chacha20),
             _ => Err(Self::Err::new(21)),
         }
     }
@@ -42,6 +49,7 @@ impl Cipher {
     pub fn cipher_id(&self) -> i32 {
         let name = match self {
             Cipher::Aes256Cbc => "aes256cbc\0",
+            Cipher::Chacha20 => "chacha20\0",
         };
         unsafe { sqlite3mc_cipher_index(name.as_ptr() as _) }
     }
@@ -154,7 +162,16 @@ pub fn pghdr_creator(
 /// # Safety
 /// db must point to a vaid sqlite database
 pub unsafe fn set_encryption_cipher(db: *mut libsql_ffi::sqlite3, cipher_id: i32) -> i32 {
-    unsafe { sqlite3mc_config(db, "default:cipher\0".as_ptr() as _, cipher_id) as i32 }
+    // `sqlite3mc_config` reads the current cipher for an id below 1, so such an id must fail here.
+    if cipher_id < 1 {
+        return -1;
+    }
+    let selected = unsafe { sqlite3mc_config(db, "default:cipher\0".as_ptr() as _, cipher_id) };
+    if selected == cipher_id {
+        selected
+    } else {
+        -1
+    }
 }
 
 #[cfg(feature = "encryption")]

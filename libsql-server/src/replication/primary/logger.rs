@@ -569,6 +569,9 @@ impl ReplicationLogger {
         namespace: NamespaceName,
         encryption_config: Option<EncryptionConfig>,
     ) -> anyhow::Result<Self> {
+        if let Some(encryption_config) = &encryption_config {
+            libsql_replication::ensure_replicable(encryption_config)?;
+        }
         let log_path = db_path.join("wallog");
         let data_path = db_path.join("data");
 

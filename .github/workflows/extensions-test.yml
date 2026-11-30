@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   c-tests:
-    runs-on: ubuntu-latest
+    # ubuntu-26.04 loads libclang 22, and bindgen 0.68 reads sqlite3ext.h wrongly with it.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: libsql-sqlite3
@@ -41,7 +42,8 @@ jobs:
           make test
 
   rs-tests:
-    runs-on: ubuntu-latest
+    # ubuntu-26.04 loads libclang 22, and bindgen 0.68 reads sqlite3ext.h wrongly with it.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: libsql-sqlite3
@@ -61,7 +63,8 @@ jobs:
           cargo test --features=loadable_extension
 
   extensions-tests:
-    runs-on: ubuntu-latest
+    # ubuntu-26.04 ships CMake 4, which refuses the cmake_minimum_required of wabt-sys.
+    runs-on: ubuntu-24.04
     name: Extensions Tests
 
     steps:

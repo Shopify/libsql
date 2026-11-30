@@ -60,6 +60,11 @@ jobs:
     - name: Build sql-experimental
       run: cargo b -j16 --release -p sql-experimental
 
+    # Go 1.26.11 and 1.27.4 refuse an archive in #cgo LDFLAGS that holds LLVM bitcode, and the
+    # Rust standard library embeds it: https://github.com/golang/go/issues/83126
+    - name: Strip LLVM bitcode from sql-experimental
+      run: objcopy --remove-section=.llvmbc --remove-section=.llvmcmd target/release/libsql_experimental.a
+
     - name: go-libsql checkout
       uses: actions/checkout@v3
       with:

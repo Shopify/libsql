@@ -58,6 +58,9 @@ impl SqliteInjector {
         auto_checkpoint: u32,
         encryption_config: Option<libsql_sys::EncryptionConfig>,
     ) -> super::Result<Self> {
+        if let Some(encryption_config) = &encryption_config {
+            crate::ensure_replicable(encryption_config)?;
+        }
         let inner = spawn_blocking(move || {
             SqliteInjectorInner::new(path, capacity, auto_checkpoint, encryption_config)
         })
@@ -275,6 +278,24 @@ mod test {
     fn wal_log() -> impl Iterator<Item = Frame> {
         WAL.chunks(size_of::<FrameBorrowed>())
             .map(|b| Frame::try_from(b).unwrap())
+    }
+
+    #[tokio::test]
+    async fn chacha20_is_refused_before_the_replica_file_opens() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("data");
+        let encryption_config =
+            libsql_sys::EncryptionConfig::new(libsql_sys::Cipher::Chacha20, "key".into());
+
+        let injector = SqliteInjector::new(path.clone(), 10, 10000, Some(encryption_config)).await;
+
+        assert!(matches!(
+            injector,
+            Err(Error::UnsupportedCipher(crate::UnsupportedCipher(
+                libsql_sys::Cipher::Chacha20
+            )))
+        ));
+        assert!(!path.exists());
     }
 
     #[test]

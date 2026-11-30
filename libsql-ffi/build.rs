@@ -458,8 +458,9 @@ fn build_multiple_ciphers(out_path: &Path) -> PathBuf {
 
     let out_dir = env::var("OUT_DIR").unwrap();
 
+    // Copy the contents into the same source tree when Cargo reuses OUT_DIR.
     copy_with_cp(
-        dbg!(format!("{BUNDLED_DIR}/SQLite3MultipleCiphers")),
+        format!("{BUNDLED_DIR}/SQLite3MultipleCiphers/."),
         format!("{out_dir}/sqlite3mc"),
     )
     .unwrap();

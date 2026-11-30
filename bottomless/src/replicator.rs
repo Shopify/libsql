@@ -321,6 +321,9 @@ impl Replicator {
     }
 
     pub async fn with_options<S: Into<String>>(db_path: S, options: Options) -> Result<Self> {
+        if let Some(encryption_config) = &options.encryption_config {
+            libsql_replication::ensure_replicable(encryption_config)?;
+        }
         let config = options.client_config().await?;
         let client = Client::from_conf(config);
         let bucket = options.bucket_name.clone();
@@ -2182,5 +2185,43 @@ impl std::fmt::Display for CompressionKind {
             CompressionKind::Gzip => write!(f, "gz"),
             CompressionKind::Zstd => write!(f, "zstd"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_chacha20_backup_is_refused_when_it_is_configured() {
+        let options = Options {
+            create_bucket_if_not_exists: false,
+            verify_crc: true,
+            use_compression: CompressionKind::None,
+            encryption_config: Some(EncryptionConfig::new(Cipher::Chacha20, "key".into())),
+            aws_endpoint: Some("http://127.0.0.1:1".into()),
+            access_key_id: Some("id".into()),
+            secret_access_key: Some("secret".into()),
+            session_token: None,
+            region: Some("us-east-1".into()),
+            db_id: None,
+            bucket_name: "bottomless".into(),
+            max_frames_per_batch: 10,
+            max_batch_interval: Duration::from_secs(1),
+            s3_max_parallelism: 1,
+            s3_max_retries: 0,
+            skip_snapshot: true,
+            skip_shutdown_upload: true,
+        };
+
+        let error = Replicator::with_options("data.db", options)
+            .await
+            .err()
+            .expect("a ChaCha20 backup must not start")
+            .to_string();
+        assert!(
+            error.contains("replication supports only the aes256cbc cipher"),
+            "{error}"
+        );
     }
 }
