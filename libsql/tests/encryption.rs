@@ -216,6 +216,10 @@ mod page_authentication {
         let (main, wal) = snapshot(KEY).await;
         // A read from the valid WAL supplies the table page.
         assert_eq!(
+            read_snapshot(&main, Some(&wal), KEY, NOTE).await.unwrap(),
+            2
+        );
+        assert_eq!(
             read_snapshot(&main, Some(&wal), KEY, PAGE_SIZE)
                 .await
                 .unwrap(),
